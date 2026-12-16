@@ -48,6 +48,13 @@ function isPrivateIp(ip: string): boolean {
   );
 }
 
+function normalizeVariant(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  const value = Math.floor(raw);
+  if (value < 1) return 0;
+  return Math.min(value, 30);
+}
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
@@ -58,12 +65,14 @@ app.post('/api/search', async (req, res) => {
     const body = (req.body || {}) as {
       query?: string;
       page?: number;
+      variant?: number;
       options?: Partial<SearchOptions>;
       expansion?: ExpansionResult;
     };
 
     const query = typeof body.query === 'string' ? body.query.trim() : '';
     const page = typeof body.page === 'number' && body.page >= 1 ? Math.floor(body.page) : 1;
+    const variant = normalizeVariant(body.variant);
 
     if (!query || query.length > 120) {
       res.status(400).json({ error: '検索ワードを1〜120文字で入力してください。' });
@@ -79,6 +88,7 @@ app.post('/api/search', async (req, res) => {
       expansion,
       body.options,
       page,
+      variant,
     );
 
     const payload: SearchResponse = {
@@ -102,12 +112,14 @@ app.post('/api/search-stream', async (req, res) => {
   const body = (req.body || {}) as {
     query?: string;
     page?: number;
+    variant?: number;
     options?: Partial<SearchOptions>;
     expansion?: ExpansionResult;
   };
 
   const query = typeof body.query === 'string' ? body.query.trim() : '';
   const page = typeof body.page === 'number' && body.page >= 1 ? Math.floor(body.page) : 1;
+  const variant = normalizeVariant(body.variant);
 
   if (!query || query.length > 120) {
     res.status(400).json({ error: '検索ワードを1〜120文字で入力してください。' });
@@ -138,9 +150,16 @@ app.post('/api/search-stream', async (req, res) => {
     const expansion = reuseExpansion ?? (await expandDrawingQuery(query, body.options));
     sendEvent({ type: 'expansion', expansion });
 
-    await streamExhaustiveSearch(expansion, body.options, page, dedupState, (batch) => {
-      sendEvent({ type: 'batch', sourceId: batch[0].sourceId, images: batch });
-    });
+    await streamExhaustiveSearch(
+      expansion,
+      body.options,
+      page,
+      dedupState,
+      (batch) => {
+        sendEvent({ type: 'batch', sourceId: batch[0].sourceId, images: batch });
+      },
+      variant,
+    );
 
     sendEvent({
       type: 'done',

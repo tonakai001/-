@@ -1985,6 +1985,50 @@ function normalizeOptions(rawOptions?: Partial<SearchOptions>): SearchOptions {
   };
 }
 
+function hashStringToSeed(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function rotateArray<T>(items: T[], offset: number): T[] {
+  if (items.length < 2) return items;
+  const shift = ((offset % items.length) + items.length) % items.length;
+  if (shift === 0) return items;
+  return [...items.slice(shift), ...items.slice(0, shift)];
+}
+
+/**
+ * 再検索（variant >= 1）用に、AI展開の副次ファセットと副次キーワードの
+ * 使う順番を入れ替えた検索プランを作る。主検索語は固定したまま、
+ * 別角度の語で検索し直すことで新しい資料に当たる。
+ */
+function createVariantExpansion(expansion: ExpansionResult, variant: number): ExpansionResult {
+  if (variant <= 0) return expansion;
+
+  const seed = hashStringToSeed(`${expansion.originalQuery}#${variant}`);
+  const terms = expansion.japaneseTerms;
+  const facets = expansion.facets;
+
+  const rotatedTerms =
+    terms.length > 1
+      ? [terms[0], ...rotateArray(terms.slice(1), 1 + (variant + (seed % 3)))]
+      : terms;
+  const rotatedFacets =
+    facets.length > 1
+      ? [facets[0], ...rotateArray(facets.slice(1), 1 + (variant + (seed % 2)))]
+      : facets;
+
+  return {
+    ...expansion,
+    japaneseTerms: rotatedTerms,
+    facets: rotatedFacets,
+  };
+}
+
 export interface StreamDedupState {
   seenUrls: Set<string>;
   seenIds: Set<string>;
@@ -2283,6 +2327,7 @@ function buildExpandedTasks(
   options: SearchOptions,
   page: number,
   ctx: RelevanceContext,
+  variant = 0,
 ): Array<Promise<CandidateImage[]>> {
   const facets = expansion.facets;
   const primaryFacet: SearchFacet = facets[0] || {
@@ -2821,6 +2866,45 @@ function buildExpandedTasks(
     }
   }
 
+  // 4. Re-search probes: variant presses dig one step deeper in the biggest visual archives,
+  // so a re-search keeps surfacing material that page-1 results never show.
+  if (variant > 0) {
+    const probePage = page + Math.min(variant, 3);
+    const probeJa = withExtra(expansion.primaryJapanese);
+    const probeEn = withExtra(expansion.primaryEnglish);
+
+    if (enabledCats.has('encyclopedia')) {
+      tasks.push(searchWikimedia(probeJa, primaryFacet, 'ja', options.mediaFocus, probePage, 16));
+      if (!langs.has('en')) {
+        tasks.push(searchWikimedia(probeEn, primaryFacet, 'ja', options.mediaFocus, probePage, 16));
+      }
+    }
+
+    if (enabledCats.has('photo')) {
+      tasks.push(searchOpenverse(probeJa, primaryFacet, 'ja', options.mediaFocus, probePage, 20));
+      if (!langs.has('en')) {
+        tasks.push(searchOpenverse(probeEn, primaryFacet, 'ja', options.mediaFocus, probePage, 20));
+      }
+    }
+
+    if (enabledCats.has('museum')) {
+      tasks.push(
+        searchJapanSearch(
+          probeJa,
+          primaryFacet,
+          options.expandJapanSearchAngles,
+          probePage,
+          14,
+          undefined,
+          jaCoreTokens,
+        ),
+      );
+      if (!langs.has('en')) {
+        tasks.push(searchMetMuseum(probeEn, primaryFacet, probePage, 'ja', 10));
+      }
+    }
+  }
+
   return tasks;
 }
 
@@ -2830,12 +2914,14 @@ export async function streamExhaustiveSearch(
   page: number,
   state: StreamDedupState,
   onBatch: (images: ReferenceImage[]) => void,
+  variant = 0,
 ): Promise<void> {
   const options = normalizeOptions(rawOptions);
   const ctx = buildRelevanceContext(expansion.originalQuery, expansion, options.excludeTerms);
   state.context = ctx;
 
-  const tasks = buildExpandedTasks(expansion, options, page, ctx);
+  const variedExpansion = createVariantExpansion(expansion, variant);
+  const tasks = buildExpandedTasks(variedExpansion, options, page, ctx, variant);
 
   await Promise.allSettled(
     tasks.map(async (p) => {
@@ -2852,6 +2938,7 @@ export async function runExhaustiveSearch(
   expansion: ExpansionResult,
   rawOptions: Partial<SearchOptions> | undefined,
   page: number,
+  variant = 0,
 ): Promise<{
   images: ReferenceImage[];
   sourceCounts: Record<SourceId, number>;
@@ -2863,7 +2950,7 @@ export async function runExhaustiveSearch(
 
   await streamExhaustiveSearch(expansion, options, page, state, (batch) => {
     deduped.push(...batch);
-  });
+  }, variant);
 
   deduped.sort((a, b) => (b.relevanceScore ?? 0) - (a.relevanceScore ?? 0));
 

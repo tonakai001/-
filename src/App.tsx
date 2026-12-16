@@ -110,6 +110,8 @@ export default function App() {
   const [hasMore, setHasMore] = useState(false);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const [resultOrderSeed, setResultOrderSeed] = useState(0);
+  const [researchRound, setResearchRound] = useState(0);
+  const [researchNotice, setResearchNotice] = useState<number | null>(null);
 
   // Search customization options (default: Japanese primary)
   const [searchOptions, setSearchOptions] = useState<SearchOptions>(() => {
@@ -188,6 +190,12 @@ export default function App() {
     localStorage.setItem(OPTIONS_STORAGE_KEY, JSON.stringify(searchOptions));
   }, [searchOptions]);
 
+  useEffect(() => {
+    if (researchNotice === null) return;
+    const timer = window.setTimeout(() => setResearchNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [researchNotice]);
+
   const pinnedIds = useMemo(() => new Set(boardItems.map((b) => b.id)), [boardItems]);
 
   const stopSearch = () => {
@@ -198,10 +206,16 @@ export default function App() {
     setLoadingMore(false);
   };
 
-  const runSearch = async (rawTerm: string, page = 1, overrideOptions?: SearchOptions) => {
+  const runSearch = async (
+    rawTerm: string,
+    page = 1,
+    overrideOptions?: SearchOptions,
+    variant = 0,
+  ) => {
     const term = rawTerm.trim();
     if (!term) return;
     const activeOpts = overrideOptions || searchOptions;
+    const isResearch = variant > 0;
 
     abortControllerRef.current?.abort();
     const controller = new AbortController();
@@ -211,27 +225,33 @@ export default function App() {
     setQueryInput(term);
     setErrorMsg(null);
     setStreaming(true);
+    setResearchNotice(null);
 
-    if (page === 1) {
+    // 再検索時は既存の結果に新規分だけ足すため、開始時点のIDを控えておく
+    const knownIds = isResearch ? new Set(images.map((img) => img.id)) : null;
+    let addedCount = 0;
+
+    if (page === 1 && !isResearch) {
       setLoading(true);
       setImages([]);
       setExpansion(null);
       setHasMore(false);
       setElapsedMs(null);
       setResultOrderSeed(0);
+      setResearchRound(0);
       setSelectedFacet('all');
       setSelectedCategory('all');
       setSelectedLanguageFilter('all');
       setOrientationFilter('all');
       setResolutionFilter('all');
       setCompareSelection([]);
-    } else {
+    } else if (page > 1) {
       setLoadingMore(true);
     }
 
     try {
       const canReuseExpansion =
-        page > 1 &&
+        (page > 1 || isResearch) &&
         expansion &&
         expansion.originalQuery === term &&
         expansion.selectedLanguages.join(',') === activeOpts.languages.join(',');
@@ -243,6 +263,7 @@ export default function App() {
         body: JSON.stringify({
           query: term,
           page,
+          variant,
           options: activeOpts,
           expansion: canReuseExpansion ? expansion : undefined,
         }),
@@ -278,6 +299,14 @@ export default function App() {
         } else if (event.type === 'batch') {
           if (event.images.length > 0) {
             setLoading(false);
+            if (knownIds) {
+              for (const item of event.images) {
+                if (!knownIds.has(item.id)) {
+                  knownIds.add(item.id);
+                  addedCount += 1;
+                }
+              }
+            }
             setImages((prev) => {
               const seen = new Set(prev.map((i) => i.id));
               const merged = [...prev];
@@ -297,11 +326,18 @@ export default function App() {
           setLoading(false);
           setStreaming(false);
           setLoadingMore(false);
-          setCurrentPage(page);
-          setHasMore(event.hasMore);
-          setElapsedMs(event.elapsedMs);
 
-          if (page === 1 && latestExpansion) {
+          if (isResearch) {
+            setResearchRound(variant);
+            setResultOrderSeed(variant);
+            setResearchNotice(addedCount);
+          } else {
+            setCurrentPage(page);
+            setHasMore(event.hasMore);
+            setElapsedMs(event.elapsedMs);
+          }
+
+          if (!isResearch && page === 1 && latestExpansion) {
             const finalExpansion = latestExpansion;
             setHistory((prev) => {
               const filtered = prev.filter((h) => h.query !== term);
@@ -367,6 +403,13 @@ export default function App() {
         setLoadingMore(false);
       }
     }
+  };
+
+  const handleResearch = () => {
+    const term = (expansion?.originalQuery || queryInput).trim();
+    if (!term) return;
+    const nextRound = researchRound + 1;
+    runSearch(term, 1, searchOptions, nextRound);
   };
 
   const handleFindSimilar = async (image: ReferenceImage) => {
@@ -759,20 +802,32 @@ export default function App() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => setResultOrderSeed((seed) => seed + 1)}
-                      disabled={images.length < 2}
-                      title="同じ検索結果を別の順序で並べ替えて表示し直します"
-                      aria-label="検索結果を別の順序で並べ替える"
+                      onClick={handleResearch}
+                      disabled={streaming || loading}
+                      title="別の切り口で検索し直し、新しい資料を追加したうえで並べ替えます"
+                      aria-label="別の切り口で検索し直す"
                       className="text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
                     >
                       <Shuffle className="w-3.5 h-3.5" />
                       <span className="whitespace-nowrap">
-                        再検索{resultOrderSeed > 0 ? ` #${resultOrderSeed}` : ''}
+                        再検索{researchRound > 0 ? ` #${researchRound}` : ''}
                       </span>
                     </button>
+
+                    {researchNotice !== null && (
+                      <span
+                        className={`font-mono tabular-nums whitespace-nowrap ${
+                          researchNotice > 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-zinc-400 dark:text-zinc-500'
+                        }`}
+                      >
+                        {researchNotice > 0 ? `+${researchNotice}件` : '新着なし'}
+                      </span>
+                    )}
 
                     <span aria-hidden="true" className="h-3.5 w-px bg-zinc-200 dark:bg-zinc-800" />
 
