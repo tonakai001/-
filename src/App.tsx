@@ -593,7 +593,7 @@ export default function App() {
                     <h1 className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-zinc-900 dark:text-white [text-wrap:balance]">
                       ワードひとつで、描くための資料を一挙収集。
                     </h1>
-                    <p className="mt-2.5 text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed max-w-xl">
+                    <p className="mt-2.5 text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed max-w-2xl [text-wrap:pretty]">
                       キーワードを多角的に展開し、世界の美術館・百科図版・写真アーカイブを一画面に集めます。
                     </p>
                   </div>
@@ -613,7 +613,7 @@ export default function App() {
                       type="search"
                       value={queryInput}
                       onChange={(e) => setQueryInput(e.target.value)}
-                      placeholder="描きたいモチーフを入力（例：騎士の鎧、和服の帯、鷲の翼）"
+                      placeholder="描きたいモチーフを入力（例：騎士の鎧）"
                       className="w-full h-11 pl-10 pr-4 rounded-md border border-zinc-300/90 dark:border-zinc-800 bg-white dark:bg-[#121318] text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500 dark:focus:border-zinc-500"
                     />
                   </div>
@@ -634,8 +634,8 @@ export default function App() {
 
                   <button
                     type="submit"
-                    disabled={loading || !queryInput.trim()}
-                    className="h-11 px-6 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center gap-2"
+                    disabled={loading}
+                    className="h-11 px-6 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-70 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center gap-2"
                   >
                     {loading ? (
                       <>

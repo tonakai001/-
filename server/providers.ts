@@ -2327,7 +2327,6 @@ function buildExpandedTasks(
   options: SearchOptions,
   page: number,
   ctx: RelevanceContext,
-  variant = 0,
 ): Array<Promise<CandidateImage[]>> {
   const facets = expansion.facets;
   const primaryFacet: SearchFacet = facets[0] || {
@@ -2866,45 +2865,6 @@ function buildExpandedTasks(
     }
   }
 
-  // 4. Re-search probes: variant presses dig one step deeper in the biggest visual archives,
-  // so a re-search keeps surfacing material that page-1 results never show.
-  if (variant > 0) {
-    const probePage = page + Math.min(variant, 3);
-    const probeJa = withExtra(expansion.primaryJapanese);
-    const probeEn = withExtra(expansion.primaryEnglish);
-
-    if (enabledCats.has('encyclopedia')) {
-      tasks.push(searchWikimedia(probeJa, primaryFacet, 'ja', options.mediaFocus, probePage, 16));
-      if (!langs.has('en')) {
-        tasks.push(searchWikimedia(probeEn, primaryFacet, 'ja', options.mediaFocus, probePage, 16));
-      }
-    }
-
-    if (enabledCats.has('photo')) {
-      tasks.push(searchOpenverse(probeJa, primaryFacet, 'ja', options.mediaFocus, probePage, 20));
-      if (!langs.has('en')) {
-        tasks.push(searchOpenverse(probeEn, primaryFacet, 'ja', options.mediaFocus, probePage, 20));
-      }
-    }
-
-    if (enabledCats.has('museum')) {
-      tasks.push(
-        searchJapanSearch(
-          probeJa,
-          primaryFacet,
-          options.expandJapanSearchAngles,
-          probePage,
-          14,
-          undefined,
-          jaCoreTokens,
-        ),
-      );
-      if (!langs.has('en')) {
-        tasks.push(searchMetMuseum(probeEn, primaryFacet, probePage, 'ja', 10));
-      }
-    }
-  }
-
   return tasks;
 }
 
@@ -2921,7 +2881,9 @@ export async function streamExhaustiveSearch(
   state.context = ctx;
 
   const variedExpansion = createVariantExpansion(expansion, variant);
-  const tasks = buildExpandedTasks(variedExpansion, options, page, ctx, variant);
+  // 再検索では全ソースを1ページずつ深く探索し、既出とは別の資料群を引き出す
+  const pageShift = variant > 0 ? (variant <= 3 ? variant : 1 + (variant % 3)) : 0;
+  const tasks = buildExpandedTasks(variedExpansion, options, page + pageShift, ctx);
 
   await Promise.allSettled(
     tasks.map(async (p) => {
