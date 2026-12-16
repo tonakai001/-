@@ -1,4 +1,5 @@
 import type { PinnedBoardItem } from '../types/reference';
+import { API_BASE } from './apiBase';
 
 function rgbToHex(r: number, g: number, b: number): string {
   return (
@@ -11,7 +12,7 @@ function rgbToHex(r: number, g: number, b: number): string {
 }
 
 export async function extractPaletteFromUrl(imageUrl: string): Promise<string[]> {
-  const proxyUrl = `/api/image-proxy?url=${encodeURIComponent(imageUrl)}`;
+  const proxyUrl = `${API_BASE}/api/image-proxy?url=${encodeURIComponent(imageUrl)}`;
 
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();

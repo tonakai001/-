@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Relative asset paths so the built bundle also works when hosted under a sub-path
+    base: './',
     plugins: [
       react(),
       tailwindcss(),

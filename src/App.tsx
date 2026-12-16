@@ -36,7 +36,9 @@ import {
   type SourceCategory,
   type StreamSearchEvent,
 } from './types/reference';
+import { API_BASE } from './utils/apiBase';
 import { exportBoardAsHtml } from './utils/colorPalette';
+import { safeStorageGet, safeStorageSet } from './utils/storage';
 
 const BOARD_STORAGE_KEY = 'refatlas.board.v1';
 const HISTORY_STORAGE_KEY = 'refatlas.history.v1';
@@ -94,7 +96,7 @@ function reshuffleReferenceImages(items: ReferenceImage[], seed: number): Refere
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('search');
   const [darkTheme, setDarkTheme] = useState<boolean>(() => {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    const saved = safeStorageGet(THEME_STORAGE_KEY);
     return saved ? saved === 'dark' : true;
   });
 
@@ -116,7 +118,7 @@ export default function App() {
   // Search customization options (default: Japanese primary)
   const [searchOptions, setSearchOptions] = useState<SearchOptions>(() => {
     try {
-      const raw = localStorage.getItem(OPTIONS_STORAGE_KEY);
+      const raw = safeStorageGet(OPTIONS_STORAGE_KEY);
       return raw ? { ...DEFAULT_SEARCH_OPTIONS, ...(JSON.parse(raw) as Partial<SearchOptions>) } : DEFAULT_SEARCH_OPTIONS;
     } catch {
       return DEFAULT_SEARCH_OPTIONS;
@@ -148,7 +150,7 @@ export default function App() {
   // Persistent board & search history
   const [boardItems, setBoardItems] = useState<PinnedBoardItem[]>(() => {
     try {
-      const raw = localStorage.getItem(BOARD_STORAGE_KEY);
+      const raw = safeStorageGet(BOARD_STORAGE_KEY);
       return raw ? (JSON.parse(raw) as PinnedBoardItem[]) : [];
     } catch {
       return [];
@@ -157,7 +159,7 @@ export default function App() {
 
   const [history, setHistory] = useState<SearchHistoryEntry[]>(() => {
     try {
-      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+      const raw = safeStorageGet(HISTORY_STORAGE_KEY);
       return raw ? (JSON.parse(raw) as SearchHistoryEntry[]) : [];
     } catch {
       return [];
@@ -171,23 +173,23 @@ export default function App() {
     const root = document.documentElement;
     if (darkTheme) {
       root.classList.add('dark');
-      localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+      safeStorageSet(THEME_STORAGE_KEY, 'dark');
     } else {
       root.classList.remove('dark');
-      localStorage.setItem(THEME_STORAGE_KEY, 'light');
+      safeStorageSet(THEME_STORAGE_KEY, 'light');
     }
   }, [darkTheme]);
 
   useEffect(() => {
-    localStorage.setItem(BOARD_STORAGE_KEY, JSON.stringify(boardItems));
+    safeStorageSet(BOARD_STORAGE_KEY, JSON.stringify(boardItems));
   }, [boardItems]);
 
   useEffect(() => {
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+    safeStorageSet(HISTORY_STORAGE_KEY, JSON.stringify(history));
   }, [history]);
 
   useEffect(() => {
-    localStorage.setItem(OPTIONS_STORAGE_KEY, JSON.stringify(searchOptions));
+    safeStorageSet(OPTIONS_STORAGE_KEY, JSON.stringify(searchOptions));
   }, [searchOptions]);
 
   useEffect(() => {
@@ -256,7 +258,7 @@ export default function App() {
         expansion.originalQuery === term &&
         expansion.selectedLanguages.join(',') === activeOpts.languages.join(',');
 
-      const res = await fetch('/api/search-stream', {
+      const res = await fetch(`${API_BASE}/api/search-stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -421,7 +423,7 @@ export default function App() {
     const fallback = image.categories?.[0] || image.matchedQuery || image.title;
     let nextQuery = fallback;
     try {
-      const res = await fetch('/api/similar-query', {
+      const res = await fetch(`${API_BASE}/api/similar-query`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

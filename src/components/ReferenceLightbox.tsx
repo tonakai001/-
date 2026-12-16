@@ -18,6 +18,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { ReferenceImage } from '../types/reference';
+import { API_BASE } from '../utils/apiBase';
 import { extractPaletteFromUrl } from '../utils/colorPalette';
 
 interface ReferenceLightboxProps {
@@ -138,7 +139,7 @@ export const ReferenceLightbox: React.FC<ReferenceLightboxProps> = ({
     setDownloading(true);
     try {
       const targetUrl = image.fullUrl || image.thumbUrl;
-      const res = await fetch(`/api/image-proxy?url=${encodeURIComponent(targetUrl)}`);
+      const res = await fetch(`${API_BASE}/api/image-proxy?url=${encodeURIComponent(targetUrl)}`);
       if (!res.ok) throw new Error('Download failed');
       const blob = await res.blob();
       const blobUrl = URL.createObjectURL(blob);
