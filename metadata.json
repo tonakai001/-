@@ -1,0 +1,6 @@
+{
+  "name": "RefAtlas",
+  "description": "AI連想展開と複数アーカイブ横断による作画資料・超網羅的画像検索ツール",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
