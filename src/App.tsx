@@ -10,6 +10,7 @@ import {
   Moon,
   Plus,
   Search,
+  Shuffle,
   SlidersHorizontal,
   Square,
   Sun,
@@ -63,6 +64,33 @@ const SOURCE_CATEGORY_TABS: Array<{ id: 'all' | SourceCategory; label: string }>
   { id: 'space', label: '宇宙・空' },
 ];
 
+function mulberry32(seed: number): () => number {
+  let t = seed >>> 0;
+  return () => {
+    t += 0x6d2b79f5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * 同じ検索結果でも、シードを変えると毎回違う順序で並べ直す。
+ * スコアの高さは緩やかに優先しつつ、ランダム要素で入れ替える。
+ */
+function reshuffleReferenceImages(items: ReferenceImage[], seed: number): ReferenceImage[] {
+  if (items.length < 2) return items;
+  const rand = mulberry32(Math.imul(seed, 0x9e3779b1) ^ 0x85ebca6b);
+  const maxScore = items.reduce((max, img) => Math.max(max, img.relevanceScore ?? 0), 1);
+  return items
+    .map((img, index) => {
+      const scoreWeight = Math.max(0, img.relevanceScore ?? 0) / maxScore;
+      return { img, index, key: scoreWeight * 0.5 + rand() * 0.95 };
+    })
+    .sort((a, b) => b.key - a.key || a.index - b.index)
+    .map((entry) => entry.img);
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('search');
   const [darkTheme, setDarkTheme] = useState<boolean>(() => {
@@ -81,6 +109,7 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
+  const [resultOrderSeed, setResultOrderSeed] = useState(0);
 
   // Search customization options (default: Japanese primary)
   const [searchOptions, setSearchOptions] = useState<SearchOptions>(() => {
@@ -189,6 +218,7 @@ export default function App() {
       setExpansion(null);
       setHasMore(false);
       setElapsedMs(null);
+      setResultOrderSeed(0);
       setSelectedFacet('all');
       setSelectedCategory('all');
       setSelectedLanguageFilter('all');
@@ -400,8 +430,13 @@ export default function App() {
     });
   };
 
+  const displayImages = useMemo(() => {
+    if (resultOrderSeed === 0) return images;
+    return reshuffleReferenceImages(images, resultOrderSeed);
+  }, [images, resultOrderSeed]);
+
   const filteredImages = useMemo(() => {
-    return images.filter((img) => {
+    return displayImages.filter((img) => {
       if (selectedFacet !== 'all' && img.facetId !== selectedFacet) return false;
       if (selectedCategory !== 'all' && img.sourceCategory !== selectedCategory) return false;
       if (selectedLanguageFilter !== 'all' && img.language !== selectedLanguageFilter) return false;
@@ -421,7 +456,7 @@ export default function App() {
       return true;
     });
   }, [
-    images,
+    displayImages,
     selectedFacet,
     selectedCategory,
     selectedLanguageFilter,
@@ -724,18 +759,36 @@ export default function App() {
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowNotesPanel((v) => !v)}
-                    className="text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <span>{showNotesPanel ? '観察ポイントを隠す' : '観察ポイント・関連語'}</span>
-                    {showNotesPanel ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setResultOrderSeed((seed) => seed + 1)}
+                      disabled={images.length < 2}
+                      title="同じ検索結果を別の順序で並べ替えて表示し直します"
+                      aria-label="検索結果を別の順序で並べ替える"
+                      className="text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Shuffle className="w-3.5 h-3.5" />
+                      <span className="whitespace-nowrap">
+                        再検索{resultOrderSeed > 0 ? ` #${resultOrderSeed}` : ''}
+                      </span>
+                    </button>
+
+                    <span aria-hidden="true" className="h-3.5 w-px bg-zinc-200 dark:bg-zinc-800" />
+
+                    <button
+                      type="button"
+                      onClick={() => setShowNotesPanel((v) => !v)}
+                      className="text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <span>{showNotesPanel ? '観察ポイントを隠す' : '観察ポイント・関連語'}</span>
+                      {showNotesPanel ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {showNotesPanel && (
