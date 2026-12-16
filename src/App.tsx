@@ -80,14 +80,20 @@ function mulberry32(seed: number): () => number {
  * 同じ検索結果でも、シードを変えると毎回違う順序で並べ直す。
  * スコアの高さは緩やかに優先しつつ、ランダム要素で入れ替える。
  */
-function reshuffleReferenceImages(items: ReferenceImage[], seed: number): ReferenceImage[] {
+function reshuffleReferenceImages(
+  items: ReferenceImage[],
+  seed: number,
+  freshIds?: Set<string>,
+): ReferenceImage[] {
   if (items.length < 2) return items;
   const rand = mulberry32(Math.imul(seed, 0x9e3779b1) ^ 0x85ebca6b);
   const maxScore = items.reduce((max, img) => Math.max(max, img.relevanceScore ?? 0), 1);
   return items
     .map((img, index) => {
       const scoreWeight = Math.max(0, img.relevanceScore ?? 0) / maxScore;
-      return { img, index, key: scoreWeight * 0.5 + rand() * 0.95 };
+      // 再検索で新しく取れた画像は優先的に手前へ出し、一覧が大きく入れ替わって見えるようにする
+      const freshBonus = freshIds?.has(img.id) ? 1.5 : 0;
+      return { img, index, key: freshBonus + scoreWeight * 0.5 + rand() * 0.95 };
     })
     .sort((a, b) => b.key - a.key || a.index - b.index)
     .map((entry) => entry.img);
@@ -114,6 +120,7 @@ export default function App() {
   const [resultOrderSeed, setResultOrderSeed] = useState(0);
   const [researchRound, setResearchRound] = useState(0);
   const [researchNotice, setResearchNotice] = useState<number | null>(null);
+  const [freshIds, setFreshIds] = useState<string[]>([]);
 
   // Search customization options (default: Japanese primary)
   const [searchOptions, setSearchOptions] = useState<SearchOptions>(() => {
@@ -231,6 +238,7 @@ export default function App() {
 
     // 再検索時は既存の結果に新規分だけ足すため、開始時点のIDを控えておく
     const knownIds = isResearch ? new Set(images.map((img) => img.id)) : null;
+    const addedIds: string[] = [];
     let addedCount = 0;
 
     if (page === 1 && !isResearch) {
@@ -241,6 +249,7 @@ export default function App() {
       setElapsedMs(null);
       setResultOrderSeed(0);
       setResearchRound(0);
+      setFreshIds([]);
       setSelectedFacet('all');
       setSelectedCategory('all');
       setSelectedLanguageFilter('all');
@@ -305,6 +314,7 @@ export default function App() {
               for (const item of event.images) {
                 if (!knownIds.has(item.id)) {
                   knownIds.add(item.id);
+                  addedIds.push(item.id);
                   addedCount += 1;
                 }
               }
@@ -333,6 +343,7 @@ export default function App() {
             setResearchRound(variant);
             setResultOrderSeed(variant);
             setResearchNotice(addedCount);
+            setFreshIds(addedIds);
           } else {
             setCurrentPage(page);
             setHasMore(event.hasMore);
@@ -477,8 +488,8 @@ export default function App() {
 
   const displayImages = useMemo(() => {
     if (resultOrderSeed === 0) return images;
-    return reshuffleReferenceImages(images, resultOrderSeed);
-  }, [images, resultOrderSeed]);
+    return reshuffleReferenceImages(images, resultOrderSeed, new Set(freshIds));
+  }, [images, resultOrderSeed, freshIds]);
 
   const filteredImages = useMemo(() => {
     return displayImages.filter((img) => {

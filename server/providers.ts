@@ -1985,6 +1985,17 @@ function normalizeOptions(rawOptions?: Partial<SearchOptions>): SearchOptions {
   };
 }
 
+// 再検索ごとに検索の切り口を変えるための修飾語。押すたびに別の資料群に当たる。
+const RESEARCH_JA_MODIFIERS = ['写真', '図解', '細部', '構造', '歴史資料', '絵画'];
+const RESEARCH_EN_MODIFIERS = [
+  'photograph',
+  'diagram',
+  'detail',
+  'structure',
+  'historical',
+  'painting',
+];
+
 function hashStringToSeed(input: string): number {
   let hash = 2166136261;
   for (let i = 0; i < input.length; i += 1) {
@@ -2327,6 +2338,7 @@ function buildExpandedTasks(
   options: SearchOptions,
   page: number,
   ctx: RelevanceContext,
+  variant = 0,
 ): Array<Promise<CandidateImage[]>> {
   const facets = expansion.facets;
   const primaryFacet: SearchFacet = facets[0] || {
@@ -2865,6 +2877,53 @@ function buildExpandedTasks(
     }
   }
 
+  // 4. Re-search angle shift: every press searches the topic through a different lens
+  // (写真 / 図解 / 細部 / 構造 …) so the wall changes wholesale instead of growing slowly.
+  if (variant > 0) {
+    const jaModifier = RESEARCH_JA_MODIFIERS[(variant - 1) % RESEARCH_JA_MODIFIERS.length];
+    const enModifier = RESEARCH_EN_MODIFIERS[(variant - 1) % RESEARCH_EN_MODIFIERS.length];
+    const sameScriptEn = expansion.primaryEnglish.trim() === expansion.primaryJapanese.trim();
+    const jaQuery = withExtra(`${expansion.primaryJapanese} ${jaModifier}`);
+    const enQuery = withExtra(
+      `${expansion.primaryEnglish} ${sameScriptEn ? jaModifier : enModifier}`,
+    );
+
+    if (enabledCats.has('encyclopedia')) {
+      tasks.push(searchWikimedia(jaQuery, primaryFacet, 'ja', options.mediaFocus, page, 18));
+      if (!langs.has('en')) {
+        tasks.push(searchWikimedia(enQuery, primaryFacet, 'ja', options.mediaFocus, page, 18));
+      }
+      tasks.push(
+        searchWikipedia('ja', jaQuery, primaryFacet, page, jaCoreTokens, ctx.negativeTerms, 10),
+      );
+    }
+
+    if (enabledCats.has('photo')) {
+      tasks.push(searchOpenverse(jaQuery, primaryFacet, 'ja', options.mediaFocus, page, 20));
+      if (!langs.has('en')) {
+        tasks.push(searchOpenverse(enQuery, primaryFacet, 'ja', options.mediaFocus, page, 20));
+      }
+    }
+
+    if (enabledCats.has('museum')) {
+      tasks.push(
+        searchJapanSearch(
+          jaQuery,
+          primaryFacet,
+          options.expandJapanSearchAngles,
+          page,
+          14,
+          undefined,
+          jaCoreTokens,
+        ),
+      );
+      if (!langs.has('en')) {
+        tasks.push(searchMetMuseum(enQuery, primaryFacet, page, 'ja', 12));
+        tasks.push(searchCleveland(enQuery, primaryFacet, page, 'ja', 12));
+      }
+    }
+  }
+
   return tasks;
 }
 
@@ -2883,7 +2942,7 @@ export async function streamExhaustiveSearch(
   const variedExpansion = createVariantExpansion(expansion, variant);
   // 再検索では全ソースを1ページずつ深く探索し、既出とは別の資料群を引き出す
   const pageShift = variant > 0 ? (variant <= 3 ? variant : 1 + (variant % 3)) : 0;
-  const tasks = buildExpandedTasks(variedExpansion, options, page + pageShift, ctx);
+  const tasks = buildExpandedTasks(variedExpansion, options, page + pageShift, ctx, variant);
 
   await Promise.allSettled(
     tasks.map(async (p) => {
